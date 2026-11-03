@@ -1,0 +1,8 @@
+/build/
+Plans
+docs
+.vscode
+/src/main
+*.dSYM/
+*.o
+.DS_Store
