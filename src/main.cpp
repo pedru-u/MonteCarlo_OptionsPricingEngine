@@ -4,94 +4,44 @@
 #include <cmath>
 #include <chrono>
 #include <random>
-#include <vector>
+#include <string>
+#include <sstream>
 
 
-double payoff_call(const double final_share_price, const double strike_price){
-    return std::max(final_share_price - strike_price, 0.0);
-}
 
-double mean_payoff_call(const std::vector<double>& final_share_prices, double strike_price)
-{
-    if(final_share_prices.empty()){
-        throw std::invalid_argument("At least one final share price is required.");
+
+int getInteger(){
+    std::string input;
+    int value;
+    char extra;
+    if(!std::getline(std::cin >> std::ws,input)){
+        throw std::invalid_argument("Could not read input");
     }
-    double total_payoff = 0;
-    for(double share_price : final_share_prices){
-        total_payoff += payoff_call(share_price,strike_price);
-    }
-    
-    return total_payoff/final_share_prices.size();
-}
 
-double getT(auto expiry_date){
-    const auto today = 
-        std::chrono::floor<std::chrono::days>(
-            std::chrono::system_clock::now()
-        );
+    std::istringstream stream(input);
 
-    const auto expiryDays = 
-        (std::chrono::sys_days{expiry_date}-today).count();
-    if(expiryDays< 0){
-        throw std::invalid_argument("Date is before current date");
+    if(!(stream >> value) || (stream >> extra)){
+        throw std::invalid_argument("Input must be an integer");
     }
-    return expiryDays /365.0;
+    return value;
 }
 
 double discount_rate(double annual_rate, double average_payoff, double T){
     return (average_payoff * (exp(-1 * annual_rate * T )));
 }
 
-double drawPrice(double S0, double annual_rate, double volatility, double T, std::mt19937& generator){
-    std::normal_distribution<double> distribution(0,1);
-    double Z = distribution(generator);
-    const double ST = S0*exp(((annual_rate-(pow(volatility,2)/2))*T)+(volatility*sqrt(T)*Z));
+double drawPrice(double a,double b,double S0, double Z){
+    const double ST = S0*exp(a + b*Z);
     return ST;
 }
 
-std::chrono::year_month_day getExpiryDate(){
-    std::string expiryString;
-
-    std::cout << "Enter expiry date (YYYY-MM-DD): ";
-
-    if(!(std::cin >> expiryString)) {
-        throw std::invalid_argument("Could not read the expiry date.");
-    }else if(expiryString.size() != 10 || expiryString[4] != '-' || expiryString[7] != '-'){
-        throw std::invalid_argument("Incorrect format");
-    } else{
-        for(std::size_t i = 0; i<expiryString.size(); i++){
-            char digit = expiryString[i];
-            if(!(i == 4 || i == 7)){
-                if(!isdigit(digit)){
-                    throw std::invalid_argument("Incorrect format");
-                }
-            }
-        }
-    }
-    const int expiry_year = std::stoi(expiryString.substr(0, 4));
-    const unsigned expiry_month = std::stoi(expiryString.substr(5,2));
-    const unsigned expiry_day = std::stoi(expiryString.substr(8,2));
-
-    
-
-    std::chrono::year_month_day expiry_date{
-        std::chrono::year{expiry_year},
-        std::chrono::month{expiry_month},
-        std::chrono::day{expiry_day}
-    };
-    if(!expiry_date.ok()){
-        throw std::invalid_argument("Invalid calendar date.");
-    }
-    return expiry_date;
-}
 
 int getNumberOfSimulations(){
-    int nOfSims;
     std::cout << "Enter number of simulations: ";
-    if(!(std::cin >> nOfSims)){
-        throw std::invalid_argument("Could not read input");
-    }else if(nOfSims<=0){
-        throw std::invalid_argument("Simulation count must be positive");
+    int nOfSims = getInteger();
+
+    if(nOfSims <= 0){
+        throw std::invalid_argument("Number of simulations must be greater than 0");
     }
     return nOfSims;
 }
@@ -103,55 +53,89 @@ std::string getSeed(){
     return seedStr;
 }
 
-double getDoubleValue(int inputType){
-    //Different input types result in different values being returned
-    /*
-    Case 0 -> annual_rate
-    Case 1 -> strike_price
-    Case 2 -> Today's price
-    Case 3 -> Volatility
-    */
+double getT(int days_to_expiry){
+    return days_to_expiry/365.0;
+}
+int getNumberOfDays(){
+    std::cout << "Enter number of days until expiry";
+    int nOfDays = getInteger();
+
+    if(nOfDays < 0){
+        throw std::invalid_argument("Number of days cannot be negative");
+    }
+    return nOfDays;
+}
+
+enum class InputType {
+    rate,
+    strike,
+    price,
+    vol
+};
+
+double getDoubleValue(InputType inputType){
     double DoubleReturn;
     switch(inputType){
-        case 0:
+        case InputType::rate:
             std::cout << "Enter the annual rate: ";
             break;
-        case 1:
+        case InputType::strike:
             std::cout << "Enter the strike price: ";
             break;
-        case 2:
+        case InputType::price:
             std::cout << "Enter today's share price: ";
             break;
-        case 3:
+        case InputType::vol:
             std::cout << "Enter the annual volatility: ";
     }
     if(!(std::cin >> DoubleReturn)){
-        throw std::invalid_argument("Input is incorrect/Cannot be read");
+        throw std::invalid_argument("Input is invalid/Cannot be read");
+    }else if(DoubleReturn < 0 && inputType != InputType::rate){
+        throw std::invalid_argument("Parameter cannot be negative");
+    }else if (DoubleReturn == 0 && (inputType == InputType::strike || inputType == InputType::price)){
+        throw std::invalid_argument("Parameter cannot be 0");
     }
     return DoubleReturn;
 }
 
-int main()
-{
-    std::vector<double> final_share_prices;
-    const double annual_rate = getDoubleValue(0);
-    const double strike_price = getDoubleValue(1);
-    const auto expiry_date = getExpiryDate();
-    const double T = getT(expiry_date); 
+double getA(double r, double vol, double T){
+    return (r- (vol*vol*0.5))*T;
+}
+
+double getB(double vol, double T){
+    return vol*(sqrt(T));
+}
+
+int main(){
+    try {
+    const double annual_rate = getDoubleValue(InputType::rate);
+    const double strike_price = getDoubleValue(InputType::strike);
+    const int days_to_expiry = getNumberOfDays();
+    const double T = getT(days_to_expiry); 
     const std::string seedString = getSeed();
     const int numberOfSims = getNumberOfSimulations();
-    const double priceToday = getDoubleValue(2);
-    const double volatility = getDoubleValue(3);
+    const double priceToday = getDoubleValue(InputType::price);
+    const double volatility = getDoubleValue(InputType::vol);
     std::seed_seq seed (seedString.begin(),seedString.end());
     std::mt19937 generator (seed);
+    std::normal_distribution<double> distribution(0,1);
+    const double a = getA(annual_rate, volatility, T);
+    const double b = getB(volatility, T);
+    double total_payoffs = 0;
     //Simulation runs:
     for(int i = 0; i<numberOfSims;i++){
-        final_share_prices.push_back(drawPrice(priceToday,annual_rate,volatility,T,generator));
+        double Z = distribution(generator);
+        total_payoffs += std::max((drawPrice(a,b,priceToday,Z))-strike_price,0.0);
     }
-    const double average_payoff = mean_payoff_call(final_share_prices, strike_price);
+    const double average_payoff = total_payoffs/numberOfSims;
     const double discounted_payoff = discount_rate(annual_rate, average_payoff, T);
-    std::cout << "Scenarios: " << final_share_prices.size() << '\n';
-    std::cout << "Average call payoff per share at expiry: GBP " << average_payoff << '\n';
-    std::cout << "Discounted payoff per share at expiry: GBP " << discounted_payoff << '\n';
+    std::cout << "Scenarios: " << numberOfSims << '\n';
+    std::cout << "Average call payoff per share: GBP " << average_payoff << '\n';
+    std::cout << "Estimated call price today per share: GBP " << discounted_payoff << '\n';
     return 0;
+    }
+    catch(const std::exception& error){
+        std::cerr << "Error: " << error.what() << '\n';
+        return 1;
+    }
 }
