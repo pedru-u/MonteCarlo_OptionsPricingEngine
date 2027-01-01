@@ -26,10 +26,6 @@ int getInteger(){
     return value;
 }
 
-double discount_rate(double annual_rate, double average_payoff, double T){
-    return (average_payoff * (exp(-1 * annual_rate * T )));
-}
-
 double drawPrice(double a,double b,double S0, double Z){
     const double ST = S0*exp(a + b*Z);
     return ST;
@@ -129,6 +125,23 @@ struct RunningStats {
     }
 };
 
+double normalCDF(double x) {
+    return 0.5 * std::erfc(-x / std::sqrt(2.0));
+} 
+
+double getBlackScholesPrice(double S0, double K, double r, double vol, double T, double discountFactor){
+    if (T == 0.0 || vol == 0.0) {
+        return std::max(S0 - K * discountFactor, 0.0);
+    }
+    const double b = vol*std::sqrt(T);
+    const double d1 = (std::log(S0/K) + (r + (vol*vol)/2)*T)/b;
+    const double d2 = d1 - b;
+    const double N1 = normalCDF(d1);
+    const double N2 = normalCDF(d2);
+
+    return S0 * N1 - K*discountFactor*N2;
+}
+
 int main(){
     try {
     const double annual_rate = getDoubleValue(InputType::rate);
@@ -153,16 +166,30 @@ int main(){
     }
 
     const double discountFactor = std::exp(-annual_rate * T);
-
-    const double marginOfError = 1.96 * stats.standardError() * discountFactor;
     const double discountedStandardError = discountFactor * stats.standardError();
+    const double marginOfError = 1.96 * discountedStandardError;
     const double average_payoff = stats.mean;
     const double discounted_payoff = average_payoff * discountFactor;
     const double discountedStandardDeviation = stats.standardDeviation() * discountFactor;
+    const double blackScholesBenchmark = getBlackScholesPrice(priceToday, strike_price, annual_rate, volatility, T, discountFactor);
+
+    const double signedError = discounted_payoff - blackScholesBenchmark;
+    const double absoluteError = std::abs(signedError);
     std::cout << "Scenarios: " << numberOfSims << '\n';
     std::cout << "Average call payoff per share: GBP " << average_payoff << '\n';
     std::cout << "Estimated call price today per share: GBP " << discounted_payoff << '\n';
-    std::cout << "For sample size " << numberOfSims << " a standard deviation of " << discountedStandardDeviation << " was found, leaving a standard error of " << discountedStandardError << " and 95% confidence interval of [" << (discounted_payoff - marginOfError) << ", " << (discounted_payoff + marginOfError)<< "]\n";
+
+    std::cout << "The sample had discounted standard error: " << discountedStandardError << ", with discounted standard deviation: " << discountedStandardDeviation << '\n';
+
+    const double upperErrorBound = discounted_payoff + marginOfError;
+    const double lowerErrorBound = discounted_payoff - marginOfError;
+
+    if(absoluteError > marginOfError){
+        std::cout << "The benchmark value produced by the Black-Scholes formula: " << blackScholesBenchmark << " falls outside of the 95% confidence interval: [" << lowerErrorBound << ", " << upperErrorBound << "], with signed and absolute errors: " << signedError << " " << absoluteError << '\n';
+    }else{
+        std::cout << "The benchmark value produced by the Black-Scholes formula: " << blackScholesBenchmark << " falls inside of the 95% confidence interval: [" << lowerErrorBound << ", " << upperErrorBound << "], with signed and absolute errors: " << signedError << " " << absoluteError << '\n';
+    }
+
     return 0;
     }
     catch(const std::exception& error){
