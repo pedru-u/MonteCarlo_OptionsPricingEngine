@@ -4,4 +4,4 @@ Project currently being developed, with the objective of finishing and writing a
 
 ## Current step
 
-Completed statistical uncertainty, implementing Black-Scholes Benchmarking.
+Completed Black-Scholes Benchmarking, implementing variance reductions methods (separate running options)
